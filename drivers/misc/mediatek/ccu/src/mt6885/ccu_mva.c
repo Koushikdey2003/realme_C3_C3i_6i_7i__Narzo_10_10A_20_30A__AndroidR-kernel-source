@@ -188,6 +188,8 @@ int ccu_allocate_mem(struct CcuMemHandle *memHandle, int size, bool cached)
 	}
 
 	LOG_DBG_MUST("memHandle->ionHandleKd(%p)\n", memHandle->ionHandleKd);
+	#ifndef OPLUS_FEATURE_CAMERA_COMMON
+	/* Shipei.Chen@Camera.Drv, 20201025, MTK patch, ALPS05442108 for reboot! */
 	// get ion buffer share handle
 	memHandle->meminfo.shareFd = ion_share_dma_buf_fd(_ccu_ion_client,
 		memHandle->ionHandleKd);
@@ -200,6 +202,7 @@ int ccu_allocate_mem(struct CcuMemHandle *memHandle, int size, bool cached)
 		return -1;
 	}
 	LOG_DBG_MUST("memHandle->share_fd(%d)\n", memHandle->meminfo.shareFd);
+	#endif
 
 	// get buffer virtual address
 	memHandle->meminfo.size = size;
@@ -227,6 +230,35 @@ int ccu_allocate_mem(struct CcuMemHandle *memHandle, int size, bool cached)
 
 }
 
+#ifdef OPLUS_FEATURE_CAMERA_COMMON
+/* Shipei.Chen@Camera.Drv, 20201117, MTK patch, ALPS05442108 for kernel panic! */
+int ccu_deallocate_mem(struct CcuMemHandle *memHandle)
+{
+	uint32_t idx = (memHandle->meminfo.cached != 0) ? 1 : 0;
+
+	LOG_DBG_MUST("free idx(%d) mva(0x%x) fd(0x%x)\n", idx,
+		ccu_buffer_handle[idx].meminfo.mva,
+		ccu_buffer_handle[idx].meminfo.shareFd);
+
+	if (ccu_buffer_handle[idx].ionHandleKd == 0) {
+		LOG_ERR("idx %d handle %d is empty\n", idx,
+			ccu_buffer_handle[idx].ionHandleKd);
+		return -EINVAL;
+	}
+
+	ion_unmap_kernel(_ccu_ion_client,
+		ccu_buffer_handle[idx].ionHandleKd);
+	ion_free(_ccu_ion_client,
+		ccu_buffer_handle[idx].ionHandleKd);
+	if ((memHandle->meminfo.ion_log) && (memHandle->meminfo.size > ION_LOG_SIZE))  //10M
+		LOG_INF_MUST("ion free size = %d, caller = CCU\n", memHandle->meminfo.size);
+
+	memset(&(ccu_buffer_handle[idx]), 0,
+		sizeof(struct CcuMemHandle));
+
+	return 0;
+}
+#else
 int ccu_deallocate_mem(struct CcuMemHandle *memHandle)
 {
 	LOG_DBG_MUST("free import ion: share_fd %d",
@@ -248,6 +280,7 @@ int ccu_deallocate_mem(struct CcuMemHandle *memHandle)
 	return 0;
 
 }
+#endif
 
 static struct ion_handle *_ccu_ion_alloc(struct ion_client *client,
 	unsigned int heap_id_mask, size_t align, unsigned int size, bool cached, bool ion_log)

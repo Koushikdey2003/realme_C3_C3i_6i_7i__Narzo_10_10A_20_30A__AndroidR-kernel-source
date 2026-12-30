@@ -482,3 +482,8 @@ CONFIG_STATIC_USERMODEHELPER_PATH="/system_ext/bin/aee_core_forwarder"
 CONFIG_CRYPTO_TWOFISH=y
 # CONFIG_CRYPTO_HW is not set
 CONFIG_CRC8=y
+#ifdef VENDOR_EDIT
+#WuWeiZhong@BSP.Power.Basic, 2020/06/12, add for wakelock profiler
+CONFIG_OPPO_POWER_MTK=y
+CONFIG_OPPO_WAKELOCK_PROFILER=y
+#endif

@@ -1645,7 +1645,12 @@ static void ISP_DumpRawiR2DebugData(enum ISP_IRQ_TYPE_ENUM module)
 		fifo_dbg_data_case2, fifo_dbg_data_case3);
 
 	/* Reset SNAPSHOT_SEL to dma_error for RAWI debug */
+	#ifndef OPLUS_FEATURE_CAMERA_COMMON
+	//zhongxuejian@CAMERA.DRV, 2020/10/30, add mtk patch for ISP pass1 deque fail
 	ISP_WR32(CAM_REG_DBG_SET(innerRegModule), 0x00200000);
+	#else
+	ISP_WR32(CAM_REG_DBG_SET(innerRegModule), 0x00040000);
+	#endif /*OPLUS_FEATURE_CAMERA_COMMON*/
 }
 
 void dumpAllRegs(enum ISP_DEV_NODE_ENUM module)
@@ -2900,7 +2905,53 @@ static inline void ISP_Reset(int module)
 #endif
 		ISP_WR32(CAM_REG_CTL_SW_CTL(module), 0x4);
 		ISP_WR32(CAM_REG_CTL_SW_CTL(module), 0x0);
-
+		//Tanyijun@CAMERA.DRV 2020/11/21, add for resolve monkey isp pass1 deque fail issue
+		/* reset FBC */
+		ISP_WR32(CAM_REG_FBC_IMGO_CTL1(module), 0x100);
+		ISP_WR32(CAM_REG_FBC_IMGO_CTL1(module), 0x0);
+		ISP_WR32(CAM_REG_FBC_RRZO_CTL1(module), 0x100);
+		ISP_WR32(CAM_REG_FBC_RRZO_CTL1(module), 0x0);
+		ISP_WR32(CAM_REG_FBC_UFEO_CTL1(module), 0x100);
+		ISP_WR32(CAM_REG_FBC_UFEO_CTL1(module), 0x0);
+		ISP_WR32(CAM_REG_FBC_UFGO_CTL1(module), 0x100);
+		ISP_WR32(CAM_REG_FBC_UFGO_CTL1(module), 0x0);
+		ISP_WR32(CAM_REG_FBC_LCESO_CTL1(module), 0x100);
+		ISP_WR32(CAM_REG_FBC_LCESO_CTL1(module), 0x0);
+		ISP_WR32(CAM_REG_FBC_LCESHO_CTL1(module), 0x100);
+		ISP_WR32(CAM_REG_FBC_LCESHO_CTL1(module), 0x0);
+		ISP_WR32(CAM_REG_FBC_AFO_CTL1(module), 0x100);
+		ISP_WR32(CAM_REG_FBC_AFO_CTL1(module), 0x0);
+		ISP_WR32(CAM_REG_FBC_AAO_CTL1(module), 0x100);
+		ISP_WR32(CAM_REG_FBC_AAO_CTL1(module), 0x0);
+		ISP_WR32(CAM_REG_FBC_PDO_CTL1(module), 0x100);
+		ISP_WR32(CAM_REG_FBC_PDO_CTL1(module), 0x0);
+		ISP_WR32(CAM_REG_FBC_TSFSO_CTL1(module), 0x100);
+		ISP_WR32(CAM_REG_FBC_TSFSO_CTL1(module), 0x0);
+		ISP_WR32(CAM_REG_FBC_FLKO_CTL1(module), 0x100);
+		ISP_WR32(CAM_REG_FBC_FLKO_CTL1(module), 0x0);
+		ISP_WR32(CAM_REG_FBC_RSSO_CTL1(module), 0x100);
+		ISP_WR32(CAM_REG_FBC_RSSO_CTL1(module), 0x0);
+		ISP_WR32(CAM_REG_FBC_YUVO_CTL1(module), 0x100);
+		ISP_WR32(CAM_REG_FBC_YUVO_CTL1(module), 0x0);
+		ISP_WR32(CAM_REG_FBC_YUVBO_CTL1(module), 0x100);
+		ISP_WR32(CAM_REG_FBC_YUVBO_CTL1(module), 0x0);
+		ISP_WR32(CAM_REG_FBC_YUVBO_CTL1(module), 0x100);
+		ISP_WR32(CAM_REG_FBC_YUVBO_CTL1(module), 0x0);
+		ISP_WR32(CAM_REG_FBC_YUVCO_CTL1(module), 0x100);
+		ISP_WR32(CAM_REG_FBC_YUVCO_CTL1(module), 0x0);
+		ISP_WR32(CAM_REG_FBC_CRZO_CTL1(module), 0x100);
+		ISP_WR32(CAM_REG_FBC_CRZO_CTL1(module), 0x0);
+		ISP_WR32(CAM_REG_FBC_CRZBO_CTL1(module), 0x100);
+		ISP_WR32(CAM_REG_FBC_CRZBO_CTL1(module), 0x0);
+		ISP_WR32(CAM_REG_FBC_LTMSO_CTL1(module), 0x100);
+		ISP_WR32(CAM_REG_FBC_LTMSO_CTL1(module), 0x0);
+		ISP_WR32(CAM_REG_FBC_AAHO_CTL1(module), 0x100);
+		ISP_WR32(CAM_REG_FBC_AAHO_CTL1(module), 0x0);
+		ISP_WR32(CAM_REG_FBC_CRZO_R2_CTL1(module), 0x100);
+		ISP_WR32(CAM_REG_FBC_CRZO_R2_CTL1(module), 0x0);
+		ISP_WR32(CAM_REG_FBC_RSSO_R2_CTL1(module), 0x100);
+		ISP_WR32(CAM_REG_FBC_RSSO_R2_CTL1(module), 0x0);
+		//Tanyijun@CAMERA.DRV 2020/11/21, add for resolve monkey isp pass1 deque fail issue
 		break;
 	}
 	case ISP_CAMSV0_IDX:
@@ -4636,12 +4687,22 @@ static long ISP_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
 						CAM_REG_TG_VF_CON(DebugFlag[1]),
 						(vf + 0x1));
 					/*For RAWI DMA Err debug*/
+					#ifndef OPLUS_FEATURE_CAMERA_COMMON
+					//zhongxuejian@CAMERA.DRV, 2020/10/30, add mtk patch for ISP pass1 deque fail
 					ISP_WR32(CAM_REG_DBG_SET(ISP_CAM_A_IDX),
 						0x00200000);
 					ISP_WR32(CAM_REG_DBG_SET(ISP_CAM_B_IDX),
 						0x00200000);
 					ISP_WR32(CAM_REG_DBG_SET(ISP_CAM_C_IDX),
 						0x00200000);
+					#else
+					ISP_WR32(CAM_REG_DBG_SET(ISP_CAM_A_IDX),
+						0x00040000);
+					ISP_WR32(CAM_REG_DBG_SET(ISP_CAM_B_IDX),
+						0x00040000);
+					ISP_WR32(CAM_REG_DBG_SET(ISP_CAM_C_IDX),
+						0x00040000);
+					#endif /*OPLUS_FEATURE_CAMERA_COMMON*/
 				}
 
 #if (TIMESTAMP_QUEUE_EN == 1)

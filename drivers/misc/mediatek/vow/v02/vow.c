@@ -132,6 +132,7 @@ static int vow_service_SearchSpeakerModelWithId(int id);
 #ifdef CONFIG_MTK_VOW_1STSTAGE_PCMCALLBACK
 static void vow_service_ReadPayloadDumpData(unsigned int buf_length);
 #endif
+static DEFINE_MUTEX(vow_vmalloc_lock);
 
 /*****************************************************************************
  * VOW SERVICES
@@ -651,7 +652,7 @@ static void vow_service_Init(void)
 			"IPIMSG_VOW_APREGDATA_ADDR ipi send error\n");
 		}
 		sprintf(vowserv.google_engine_arch, "RISC-V");
-		vowserv.google_engine_version = 254868980;
+		vowserv.google_engine_version = 2147483647;  // minimumSoundTriggerVersion: 254868980, 333538345, ...
 		vow_ipi_send(IPIMSG_VOW_GET_ALEXA_ENGINE_VER, 0, NULL,
 				 VOW_IPI_BYPASS_ACK);
 		vow_ipi_send(IPIMSG_VOW_GET_GOOGLE_ENGINE_VER, 0, NULL,
@@ -1027,20 +1028,24 @@ static bool vow_service_SetVBufAddr(unsigned long arg)
 	    (vowserv.vow_info_apuser[4] == 0))
 		return false;
 
+	vowserv.voicedata_user_addr = vowserv.vow_info_apuser[2];
+	vowserv.voicedata_user_size = vowserv.vow_info_apuser[3];
+	vowserv.voicedata_user_return_size_addr = vowserv.vow_info_apuser[4];
+
+
+	mutex_lock(&vow_vmalloc_lock);
 	if (vowserv.voicedata_kernel_ptr != NULL) {
 		vfree(vowserv.voicedata_kernel_ptr);
 		vowserv.voicedata_kernel_ptr = NULL;
 	}
 
-	vowserv.voicedata_user_addr = vowserv.vow_info_apuser[2];
-	vowserv.voicedata_user_size = vowserv.vow_info_apuser[3];
-	vowserv.voicedata_user_return_size_addr = vowserv.vow_info_apuser[4];
-
 	if (vowserv.voicedata_user_size > 0) {
 		vowserv.voicedata_kernel_ptr =
 		    vmalloc(vowserv.voicedata_user_size);
+		mutex_unlock(&vow_vmalloc_lock);
 		return true;
 	} else {
+		mutex_unlock(&vow_vmalloc_lock);
 		return false;
 	}
 }
@@ -1158,8 +1163,6 @@ static int vow_service_ReadVoiceData_Internal(unsigned int buf_offset,
 {
 	int stop_condition = 0;
 
-	VOW_ASSERT(vowserv.voicedata_kernel_ptr != NULL);
-
 	if (buf_length != 0) {
 		if ((vowserv.voicedata_idx + (buf_length >> 1))
 		  > (vowserv.voicedata_user_size >> 1)) {
@@ -1173,6 +1176,7 @@ static int vow_service_ReadVoiceData_Internal(unsigned int buf_offset,
 			/* VOW_ASSERT(0); */
 			vowserv.voicedata_idx = 0;
 		}
+		mutex_lock(&vow_vmalloc_lock);
 #if (defined CONFIG_MTK_VOW_DUAL_MIC_SUPPORT && defined DUAL_CH_TRANSFER)
 		/* start interleaving L+R */
 		vow_interleaving(
@@ -1186,6 +1190,7 @@ static int vow_service_ReadVoiceData_Internal(unsigned int buf_offset,
 		memcpy(&vowserv.voicedata_kernel_ptr[vowserv.voicedata_idx],
 		       vowserv.voicedata_scp_ptr + buf_offset, buf_length);
 #endif
+		mutex_unlock(&vow_vmalloc_lock);
 
 		if (buf_length > VOW_VOICE_RECORD_BIG_THRESHOLD) {
 			/* means now is start to transfer */
@@ -1223,10 +1228,12 @@ static int vow_service_ReadVoiceData_Internal(unsigned int buf_offset,
 		      &vowserv.transfer_length,
 		      sizeof(unsigned int));
 
+		mutex_lock(&vow_vmalloc_lock);
 		ret = copy_to_user(
 		      (void __user *)vowserv.voicedata_user_addr,
 		      vowserv.voicedata_kernel_ptr,
 		      vowserv.transfer_length);
+		mutex_unlock(&vow_vmalloc_lock);
 
 		/* move left data to buffer's head */
 		if (vowserv.voicedata_idx > (vowserv.transfer_length >> 1)) {
@@ -1237,9 +1244,11 @@ static int vow_service_ReadVoiceData_Internal(unsigned int buf_offset,
 			      - vowserv.transfer_length;
 			vow_check_boundary(tmp, vowserv.voicedata_user_size);
 			idx = (vowserv.transfer_length >> 1);
+			mutex_lock(&vow_vmalloc_lock);
 			memcpy(&vowserv.voicedata_kernel_ptr[0],
 			       &vowserv.voicedata_kernel_ptr[idx],
 			       tmp);
+			mutex_unlock(&vow_vmalloc_lock);
 			vowserv.voicedata_idx -= idx;
 		} else
 			vowserv.voicedata_idx = 0;
@@ -1445,11 +1454,11 @@ static int vow_pcm_dump_set(bool enable)
 #ifdef CONFIG_MTK_VOW_BARGE_IN_SUPPORT
 	bargein_resv_dram.vir_addr =
 	    (char *)(scp_get_reserve_mem_virt(VOW_BARGEIN_MEM_ID))
-	    + VOW_BARGEIN_DUMP_OFFSET;
+	    + VOW_BARGEIN_AFE_MEMIF_SIZE;
 	bargein_resv_dram.phy_addr =
 	    scp_get_reserve_mem_phys(VOW_BARGEIN_MEM_ID)
-	    + VOW_BARGEIN_DUMP_OFFSET;
-	bargein_resv_dram.size = VOW_BARGEIN_DUMP_SIZE;
+	    + VOW_BARGEIN_AFE_MEMIF_SIZE;
+	bargein_resv_dram.size = BARGEIN_DUMP_TOTAL_BYTE_CNT;
 
 	VOWDRV_DEBUG("[Barge]vir: %p, phys: 0x%x\n",
 		     bargein_resv_dram.vir_addr,
@@ -1461,7 +1470,7 @@ static int vow_pcm_dump_set(bool enable)
 	recog_resv_dram.phy_addr =
 	    scp_get_reserve_mem_phys(VOW_MEM_ID)
 	    + VOW_RECOGDATA_OFFSET;
-	recog_resv_dram.size = VOW_RECOGDATA_SIZE;
+	recog_resv_dram.size = RECOG_DUMP_TOTAL_BYTE_CNT;
 
 	VOWDRV_DEBUG("[Recog]vir: %p, phys: 0x%x\n",
 		     recog_resv_dram.vir_addr,
@@ -1473,7 +1482,7 @@ static int vow_pcm_dump_set(bool enable)
 	vffp_resv_dram.phy_addr =
 	    scp_get_reserve_mem_phys(VOW_MEM_ID)
 	    + VOW_VFFPDATA_OFFSET;
-	vffp_resv_dram.size = VOW_VFFPDATA_SIZE;
+	vffp_resv_dram.size = VFFP_DUMP_TOTAL_BYTE_CNT;
 
 	VOWDRV_DEBUG("[vffp]vir: %p, phys: 0x%x\n",
 		     vffp_resv_dram.vir_addr,
@@ -1800,6 +1809,8 @@ static int vow_pcm_dump_kthread(void *data)
 			writedata = size;
 
 			out_buf = vowserv.interleave_pcmdata_ptr;
+			if (size <= 0)
+				VOWDRV_DEBUG("[VOW]dump size error %d\n");
 			while (size > 0) {
 				if (file_bargein_pcm_input_open &&
 				    !IS_ERR(file_bargein_pcm_input)) {
@@ -1810,7 +1821,7 @@ static int vow_pcm_dump_kthread(void *data)
 					    writedata,
 					    &file_bargein_pcm_input->f_pos);
 					set_fs(old_fs);
-					if (!ret) {
+					if (ret < 0) {
 						VOWDRV_DEBUG(
 						"[Bargein]vfs write failed\n");
 					}
@@ -1825,6 +1836,8 @@ static int vow_pcm_dump_kthread(void *data)
 			pcm_dump = (struct pcm_dump_t *)
 				   (bargein_resv_dram.vir_addr
 				   + dump_package->mic_offset);
+			if (size <= 0)
+				VOWDRV_DEBUG("[VOW]dump size error %d\n");
 			while (size > 0) {
 				if (file_bargein_pcm_input_open &&
 				    !IS_ERR(file_bargein_pcm_input)) {
@@ -1835,7 +1848,7 @@ static int vow_pcm_dump_kthread(void *data)
 					    writedata,
 					    &file_bargein_pcm_input->f_pos);
 					set_fs(old_fs);
-					if (!ret) {
+					if (ret < 0) {
 						VOWDRV_DEBUG(
 						"[Bargein]vfs write failed\n");
 					}
@@ -1854,6 +1867,8 @@ static int vow_pcm_dump_kthread(void *data)
 				   (bargein_resv_dram.vir_addr
 				   + dump_package->echo_offset);
 			vowserv.bargein_dump_cnt2++;
+			if (size <= 0)
+				VOWDRV_DEBUG("[VOW]dump size error %d\n");
 			while (size > 0) {
 				if (file_bargein_echo_ref_open &&
 				    !IS_ERR(file_bargein_echo_ref)) {
@@ -1864,7 +1879,7 @@ static int vow_pcm_dump_kthread(void *data)
 					    writedata,
 					    &file_bargein_echo_ref->f_pos);
 					set_fs(old_fs);
-					if (!ret) {
+					if (ret < 0) {
 						VOWDRV_DEBUG(
 						"[Bargein]vfs write failed\n");
 					}
@@ -1885,14 +1900,14 @@ static int vow_pcm_dump_kthread(void *data)
 					    (char __user *)ptr32,
 					    sizeof(uint32_t),
 					    &file_bargein_delay_info->f_pos);
-				if (!ret)
+				if (ret < 0)
 					VOWDRV_DEBUG("vfs write failed\n");
 				ptr32 = &vowserv.voice_sample_delay;
 				ret = vfs_write(file_bargein_delay_info,
 					    (char __user *)ptr32,
 					    sizeof(uint32_t),
 					    &file_bargein_delay_info->f_pos);
-				if (!ret)
+				if (ret < 0)
 					VOWDRV_DEBUG("vfs write failed\n");
 				set_fs(old_fs);
 				bargein_dump_info_flag = false;
@@ -1916,6 +1931,8 @@ static int vow_pcm_dump_kthread(void *data)
 			writedata = size;
 
 			out_buf = vowserv.interleave_pcmdata_ptr;
+			if (size <= 0)
+				VOWDRV_DEBUG("[VOW]dump size error %d\n");
 			while (size > 0) {
 				if (file_recog_data_open &&
 				    !IS_ERR(file_recog_data)) {
@@ -1926,7 +1943,7 @@ static int vow_pcm_dump_kthread(void *data)
 					    writedata,
 					    &file_recog_data->f_pos);
 					set_fs(old_fs);
-					if (!ret) {
+					if (ret < 0) {
 						VOWDRV_DEBUG(
 						"[Recog]vfs write failed\n");
 					}
@@ -1941,6 +1958,8 @@ static int vow_pcm_dump_kthread(void *data)
 			pcm_dump = (struct pcm_dump_t *)
 				   (recog_resv_dram.vir_addr
 				   + dump_package->recog_data_offset);
+			if (size <= 0)
+				VOWDRV_DEBUG("[VOW]dump size error %d\n");
 			while (size > 0) {
 				if (file_recog_data_open &&
 				    !IS_ERR(file_recog_data)) {
@@ -1951,7 +1970,7 @@ static int vow_pcm_dump_kthread(void *data)
 					    writedata,
 					    &file_recog_data->f_pos);
 					set_fs(old_fs);
-					if (!ret) {
+					if (ret < 0) {
 						VOWDRV_DEBUG(
 						"[Recog]vfs write failed\n");
 					}
@@ -1969,6 +1988,8 @@ static int vow_pcm_dump_kthread(void *data)
 			pcm_dump = (struct pcm_dump_t *)
 				   (vffp_resv_dram.vir_addr
 				   + dump_package->vffp_data_offset);
+			if (size <= 0)
+				VOWDRV_DEBUG("[VOW]dump size error %d\n");
 			while (size > 0) {
 				if (file_vffp_data_open &&
 				    !IS_ERR(file_vffp_data)) {
@@ -1979,7 +2000,7 @@ static int vow_pcm_dump_kthread(void *data)
 					    writedata,
 					    &file_vffp_data->f_pos);
 					set_fs(old_fs);
-					if (!ret) {
+					if (ret < 0) {
 						VOWDRV_DEBUG(
 						"[vffp]vfs write failed\n");
 					}
@@ -2401,6 +2422,22 @@ static bool VowDrv_SetMtkifType(unsigned int type)
 	return ret;
 }
 
+static bool VowDrv_CheckMtkifType(unsigned int type)
+{
+	unsigned int mtkif_type = type & 0x0F;
+	unsigned int ch_num = type >> 4;
+
+	if (mtkif_type >= VOW_MTKIF_MAX || mtkif_type < 0) {
+		VOWDRV_DEBUG("out of VOW_MTKIF_TYPE %d\n\r", mtkif_type);
+		return false;
+	}
+	if (ch_num >= VOW_CH_MAX || ch_num < 0) {
+		VOWDRV_DEBUG("out of VOW_MIC_NUM %d\n\r", ch_num);
+		return false;
+	}
+	return true;
+}
+
 void VowDrv_SetPeriodicEnable(bool enable)
 {
 	VowDrv_SetFlag(VOW_FLAG_PERIODIC_ENABLE, enable);
@@ -2566,6 +2603,10 @@ static bool VowDrv_SetBargeIn(unsigned int set, unsigned int irq_id)
 	bool ret = false;
 	unsigned int vow_ipi_buf[1];
 
+	if (irq_id >= VOW_BARGEIN_IRQ_MAX_NUM || irq_id < 0) {
+		VOWDRV_DEBUG("out of vow bargein irq range %d", irq_id);
+		return ret;
+	}
 	vow_ipi_buf[0] = irq_id;
 
 	VOWDRV_DEBUG("VowDrv_Debug_SetBargeIn = %d, irq = %d\n", set, irq_id);
@@ -2892,6 +2933,10 @@ static long VowDrv_ioctl(struct file *fp, unsigned int cmd, unsigned long arg)
 	case VOW_RECOG_ENABLE:
 		pr_debug("+VOW_RECOG_ENABLE(%lu)+", arg);
 		pr_debug("KERNEL_VOW_DRV_VER %s", KERNEL_VOW_DRV_VER);
+		if (!VowDrv_CheckMtkifType((unsigned int)arg)) {
+			pr_debug("+VOW_RECOG_ENABLE fail");
+			break;
+		}
 		VowDrv_SetMtkifType((unsigned int)arg);
 		VowDrv_EnableHW(1);
 		VowDrv_ChangeStatus();
@@ -2900,6 +2945,10 @@ static long VowDrv_ioctl(struct file *fp, unsigned int cmd, unsigned long arg)
 		break;
 	case VOW_RECOG_DISABLE:
 		pr_debug("+VOW_RECOG_DISABLE(%lu)+", arg);
+		if (!VowDrv_CheckMtkifType((unsigned int)arg)) {
+			pr_debug("+VOW_RECOG_DISABLE fail");
+			break;
+		}
 		VowDrv_SetMtkifType((unsigned int)arg);
 		VowDrv_EnableHW(0);
 		VowDrv_ChangeStatus();

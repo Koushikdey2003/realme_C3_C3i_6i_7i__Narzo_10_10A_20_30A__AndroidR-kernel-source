@@ -97,6 +97,10 @@ static void audio_exthpamp_disable(void)
  * mt6785_mt6359_spk_amp_event()
  */
 #define EXT_SPK_AMP_W_NAME "Ext_Speaker_Amp"
+// wuhui@Multimedia.Audio.Driver 2021/01/02 modified for sia8109 bringup
+#ifdef OPLUS_BUG_COMPATIBILITY
+#include "../sia81xx/sia81xx_aux_dev_if.h"
+#endif
 
 static const char *const mt6785_spk_type_str[] = {MTK_SPK_NOT_SMARTPA_STR,
 						  MTK_SPK_RICHTEK_RT5509_STR,
@@ -115,6 +119,106 @@ static const struct soc_enum mt6785_spk_type_enum[] = {
 	SOC_ENUM_SINGLE_EXT(ARRAY_SIZE(mt6785_spk_i2s_type_str),
 			    mt6785_spk_i2s_type_str),
 };
+
+#ifdef OPLUS_BUG_STABILITY
+/* wuhui@ODM.CM.Multimedia.Audio 2020/09/08 modified for aw87339 bringup */
+#ifdef CONFIG_SND_SOC_AW87339
+extern unsigned char aw87339_audio_kspk(void);
+extern unsigned char aw87339_audio_drcv(void);
+extern unsigned char aw87339_audio_off(void);
+// wuhui@ODM.CM.Multimedia.Audio 2020/09/08 added for aw87339 speaker & voice mode switch
+extern unsigned char aw87339_audio_voicespk(void);
+
+enum {
+	SPEAKER_SCENE_PLAYBACK = 0,
+	SPEAKER_SCENE_VOICE,
+	SPEAKER_SCENE_NUM
+};
+static int aw87339_speaker_scene = SPEAKER_SCENE_PLAYBACK;
+static const char *const aw87339_spk_scene[] = { "Playback", "Voice" };
+static const struct soc_enum aw87339_spk_scene_enum =
+	SOC_ENUM_SINGLE_EXT(ARRAY_SIZE(aw87339_spk_scene), aw87339_spk_scene);
+
+static int aw87339_spk_scene_get(struct snd_kcontrol *kcontrol,
+			       struct snd_ctl_elem_value *ucontrol)
+{
+	pr_debug("%s() = %d\n", __func__, aw87339_speaker_scene);
+	ucontrol->value.integer.value[0] = aw87339_speaker_scene;
+	return 0;
+}
+
+static int aw87339_spk_scene_set(struct snd_kcontrol *kcontrol,
+			       struct snd_ctl_elem_value *ucontrol)
+{
+	pr_debug("%s: ucontrol = %ld\n", __func__, ucontrol->value.integer.value[0]);
+
+	if(SPEAKER_SCENE_NUM <= ucontrol->value.integer.value[0]) {
+		aw87339_speaker_scene = SPEAKER_SCENE_PLAYBACK;
+		pr_err("%s(): set speaker scene val = %ld !!! \r\n", __func__, ucontrol->value.integer.value[0]);
+	} else {
+		aw87339_speaker_scene = ucontrol->value.integer.value[0];
+	}
+
+	return 0;
+}
+/* wuhui@Multimedia.AudioDriver 2021/01/02,Add for aw87339 probe */
+extern int aw87339_audio_probe_get(void);
+static const char *const aw87339_Probe[] = { "Off", "On" };
+static const struct soc_enum aw87339_spk_probe_enum =
+        SOC_ENUM_SINGLE_EXT(ARRAY_SIZE(aw87339_Probe), aw87339_Probe);
+static int aw87339_spk_probe_get(struct snd_kcontrol *kcontrol,
+                               struct snd_ctl_elem_value *ucontrol)
+{
+        int probe = aw87339_audio_probe_get();
+        pr_debug("%s() = %d\n", __func__, probe);
+        ucontrol->value.integer.value[0] = probe;
+        return 0;
+}
+#endif
+#ifdef CONFIG_SND_SOC_AW87359
+// wuhui@ODM.CM.Multimedia.Audio 2020/09/08 added for aw87359 bringup
+extern unsigned char aw87359_audio_dspk(void);
+extern unsigned char aw87359_audio_drcv(void);
+extern unsigned char aw87359_audio_abspk(void);
+extern unsigned char aw87359_audio_dspk_ftm(void);
+extern unsigned char aw87359_audio_off(void);
+
+enum {
+	SPEAKER_SCENE_NORMAL = 0,
+	SPEAKER_SCENE_FTM,
+	SPEAKER_SCENE_N
+};
+
+static int aw87359_speaker_scene = SPEAKER_SCENE_NORMAL;
+static const char *const aw87359_spk_scene[] = { "Normal", "FTM" };
+static const struct soc_enum aw87359_spk_scene_enum =
+	SOC_ENUM_SINGLE_EXT(ARRAY_SIZE(aw87359_spk_scene), aw87359_spk_scene);
+
+static int aw87359_spk_scene_get(struct snd_kcontrol *kcontrol,
+			       struct snd_ctl_elem_value *ucontrol)
+{
+	pr_debug("%s() = %d\n", __func__, aw87359_speaker_scene);
+	ucontrol->value.integer.value[0] = aw87359_speaker_scene;
+	return 0;
+}
+
+static int aw87359_spk_scene_set(struct snd_kcontrol *kcontrol,
+			       struct snd_ctl_elem_value *ucontrol)
+{
+	pr_debug("%s: ucontrol = %ld\n", __func__, ucontrol->value.integer.value[0]);
+
+	if(SPEAKER_SCENE_N <= ucontrol->value.integer.value[0]) {
+		aw87359_speaker_scene = SPEAKER_SCENE_NORMAL;
+		pr_err("%s(): set speaker scene val = %ld !!! \n", __func__, ucontrol->value.integer.value[0]);
+	} else {
+		aw87359_speaker_scene = ucontrol->value.integer.value[0];
+	}
+
+	return 0;
+}
+
+#endif
+#endif /* OPLUS_BUG_STABILITY */
 
 static int mt6785_spk_type_get(struct snd_kcontrol *kcontrol,
 			       struct snd_ctl_elem_value *ucontrol)
@@ -158,9 +262,41 @@ static int mt6785_mt6359_spk_amp_event(struct snd_soc_dapm_widget *w,
 	switch (event) {
 	case SND_SOC_DAPM_POST_PMU:
 		/* spk amp on control */
+		#ifdef OPLUS_BUG_STABILITY
+		/* wuhui@ODM.CM.Multimedia.Audio 2020/09/08 modified for aw87339 bringup */
+		#ifdef CONFIG_SND_SOC_AW87339
+		if(aw87339_speaker_scene == SPEAKER_SCENE_PLAYBACK)
+			aw87339_audio_kspk();
+		else if(aw87339_speaker_scene == SPEAKER_SCENE_VOICE)
+			aw87339_audio_voicespk();
+		else
+			aw87339_audio_kspk();
+		#endif
+
+		#ifdef CONFIG_SND_SOC_AW87359
+		// wuhui@ODM.CM.Multimedia.Audio 2020/09/08 added for aw87359 bringup
+		if(aw87359_speaker_scene == SPEAKER_SCENE_NORMAL)
+			aw87359_audio_dspk();
+		else if(aw87359_speaker_scene == SPEAKER_SCENE_FTM)
+			aw87359_audio_dspk_ftm();
+		else
+			aw87359_audio_dspk();
+		#endif
+		#endif /* OPLUS_BUG_STABILITY */
 		break;
 	case SND_SOC_DAPM_PRE_PMD:
 		/* spk amp off control */
+		#ifdef OPLUS_BUG_STABILITY
+		/* wuhui@ODM.CM.Multimedia.Audio 2020/09/08 modified for aw87339 bringup */
+		#ifdef CONFIG_SND_SOC_AW87339
+		aw87339_audio_off();
+		#endif
+
+		#ifdef CONFIG_SND_SOC_AW87359
+		// wuhui@ODM.CM.Multimedia.Audio 2020/09/08 added for aw87359 bringup
+		aw87359_audio_off();
+		#endif
+		#endif /* OPLUS_BUG_STABILITY */
 		break;
 	default:
 		break;
@@ -230,6 +366,15 @@ static const struct snd_kcontrol_new mt6785_mt6359_controls[] = {
 		     mt6785_spk_i2s_out_type_get, NULL),
 	SOC_ENUM_EXT("MTK_SPK_I2S_IN_TYPE_GET", mt6785_spk_type_enum[1],
 		     mt6785_spk_i2s_in_type_get, NULL),
+#ifdef OPLUS_BUG_STABILITY
+// wuhui@ODM.CM.Multimedia.Audio 2020/09/08 added for aw87339 speaker & voice mode switch
+	SOC_ENUM_EXT("AW87339 Spk Scene", aw87339_spk_scene_enum,
+			aw87339_spk_scene_get, aw87339_spk_scene_set),
+       SOC_ENUM_EXT("AW87359 Spk Scene", aw87359_spk_scene_enum,
+			aw87359_spk_scene_get, aw87359_spk_scene_set),
+	SOC_ENUM_EXT("AW87339 Spk Probe Get", aw87339_spk_probe_enum,
+			aw87339_spk_probe_get, NULL),
+#endif /* OPLUS_BUG_STABILITY */
 };
 
 /*
@@ -1280,7 +1425,13 @@ static int mt6785_mt6359_dev_probe(struct platform_device *pdev)
 #endif
 
 	card->dev = &pdev->dev;
-
+// wuhui@Multimedia.Audio.Driver 2021/01/02 modified for sia8109 bringup
+#ifdef OPLUS_BUG_COMPATIBILITY
+	ret = soc_aux_init_only_sia81xx(pdev, card);
+	if (ret)
+		dev_err(&pdev->dev, "%s soc_aux_init_only_sia8108 fail %d\n",
+			__func__, ret);
+#endif /* OPLUS_BUG_COMPATIBILITY */
 	ret = devm_snd_soc_register_card(&pdev->dev, card);
 	if (ret)
 		dev_err(&pdev->dev, "%s snd_soc_register_card fail %d\n",

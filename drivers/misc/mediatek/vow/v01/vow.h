@@ -78,14 +78,17 @@
 #define VOW_VBUF_LENGTH      (0x12E80)  /* 0x12480 + 0x0A00 */
 #endif
 
+#define VOW_RECOGDATA_SIZE             0x2800
 #ifdef CONFIG_MTK_VOW_DUAL_MIC_SUPPORT
 #define VOW_RECOGDATA_OFFSET    (VOW_VOICEDATA_OFFSET + 2 * VOW_VOICEDATA_SIZE)
 #else
 #define VOW_RECOGDATA_OFFSET        (VOW_VOICEDATA_OFFSET + VOW_VOICEDATA_SIZE)
 #endif
-#define VOW_RECOGDATA_SIZE             0x2800
+#define VOW_EXTRA_DATA_OFFSET       (VOW_RECOGDATA_OFFSET + VOW_RECOGDATA_SIZE)
+
 
 #define VOW_PCM_DUMP_BYTE_SIZE         0xA00 /* 320 * 8 */
+#define VOW_EXTRA_DATA_SIZE            0x100 /* 256 */
 #define VOW_ENGINE_INFO_LENGTH_BYTE    40
 
 /* below is control message */
@@ -111,7 +114,8 @@
 #else
 #define VOW_BARGEIN_DUMP_OFFSET 0xA00
 #endif
-#define VOW_BARGEIN_DUMP_SIZE    0x3C00
+#define VOW_BARGEIN_DUMP_SIZE   0x3C00
+#define VOW_BARGEIN_IRQ_MAX_NUM 32
 #endif  /* #ifdef CONFIG_MTK_VOW_BARGE_IN_SUPPORT */
 
 #define KERNEL_VOW_DRV_VER "1.0.4"
@@ -256,11 +260,13 @@ enum vow_mtkif_type_t {
 	VOW_MTKIF_AMIC = 1,
 	VOW_MTKIF_DMIC = 2,
 	VOW_MTKIF_DMIC_LP = 3,
+	VOW_MTKIF_MAX
 };
 
 enum vow_channel_t {
 	VOW_MONO = 0,
 	VOW_STEREO = 1,
+	VOW_CH_MAX
 };
 
 enum vow_model_status_t {
@@ -318,6 +324,8 @@ struct vow_speaker_model_t {
 	int  enabled;
 	unsigned int model_size;
 	unsigned int confidence_lv;
+	unsigned long rx_inform_addr;
+	unsigned long rx_inform_size_addr;
 };
 
 struct vow_model_info_t {
@@ -333,6 +341,8 @@ struct vow_model_info_t {
 struct vow_model_start_t {
 	long handle;
 	long confidence_level;
+	long dsp_inform_addr;
+	long dsp_inform_size_addr;
 };
 
 struct vow_speaker_model_kernel_t {
@@ -354,6 +364,8 @@ struct vow_model_info_kernel_t {
 struct vow_model_start_kernel_t {
 	compat_size_t handle;
 	compat_size_t confidence_level;
+	compat_size_t dsp_inform_addr;
+	compat_size_t dsp_inform_size_addr;
 };
 
 struct vow_engine_info_t {
@@ -376,6 +388,8 @@ struct vow_speaker_model_t {
 	int  enabled;
 	unsigned int model_size;
 	unsigned int confidence_lv;
+	unsigned long rx_inform_addr;
+	unsigned long rx_inform_size_addr;
 };
 
 struct vow_model_info_t {
@@ -391,6 +405,8 @@ struct vow_model_info_t {
 struct vow_model_start_t {
 	long handle;
 	long confidence_level;
+	long dsp_inform_addr;
+	long dsp_inform_size_addr;
 };
 
 struct vow_engine_version_t {
@@ -414,12 +430,13 @@ enum ipi_type_flag_t {
 #define BARGEIN_DUMP_IDX_MASK       (0x01 << BARGEIN_DUMP_IDX)
 
 struct vow_ipi_combined_info_t {
-	unsigned int ipi_type_flag;
+	unsigned short ipi_type_flag;
 	/* IPIMSG_VOW_RECOGNIZE_OK */
-	unsigned int recog_ret_info;
 	unsigned int recog_ok_uuid;
+	/* unsigned int recog_ret_info; */
 	unsigned int confidence_lv;
 	unsigned long long recog_ok_os_timer;
+	unsigned int extra_data_len;
 	/* IPIMSG_VOW_DATAREADY */
 	unsigned int voice_buf_offset;
 	unsigned int voice_length;

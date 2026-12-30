@@ -109,7 +109,14 @@ enum DISP_PMQOS_SLOT {
 #define DISP_SLOT_READ_DDIC_BASE (DISP_SLOT_TRIG_CNT + 0x4)
 #define DISP_SLOT_READ_DDIC_BASE_END		\
 	(DISP_SLOT_READ_DDIC_BASE + READ_DDIC_SLOT_NUM * 0x4)
+//#ifdef OPLUS_FEATURE_ONSCREENFINGERPRINT
+/* liwei.a@PSW.MM.DisplayDriver.FP, 2019/11/1, add for fingerprint*/
+#define DISP_SLOT_FP0_IDX (DISP_SLOT_OVL_STATUS + 0x4)
+//#define DISP_SLOT_FP1_IDX (DISP_SLOT_FP0_IDX + 0x4)
+//#define DISP_SLOT_CUR_USER_CMD_IDX (DISP_SLOT_FP1_IDX + 0x4)
+//#else
 #define DISP_SLOT_CUR_USER_CMD_IDX (DISP_SLOT_READ_DDIC_BASE_END + 0x4)
+//#endif
 #define DISP_SLOT_CUR_BL_IDX (DISP_SLOT_CUR_USER_CMD_IDX + 0x4)
 
 /* For Dynamic OVL feature */
@@ -532,6 +539,43 @@ struct disp_ccorr_config {
 	bool featureFlag;
 };
 
+struct image_data {
+	u8 *image;
+	int width, height;
+};
+
+struct metadata {
+	unsigned long long timestamp;
+	unsigned int frameIndex;
+};
+
+struct capture_info {
+	struct image_data data;
+	struct metadata meta;
+};
+
+struct mtk_wdma_buffer_info {
+	u64 addr_phy;
+	u64 addr_virt;
+	struct mtk_rect dst_roi;
+	unsigned long long timestamp;
+	struct drm_framebuffer *fb;
+};
+
+struct mtk_wdma_capture_info {
+	unsigned int enable;
+	unsigned int buf_index;
+	struct mtk_rect src_roi;
+	unsigned int capture_interval;
+	unsigned int capture_count;
+	unsigned int config_count;
+	bool is_sec;
+	struct mtk_wdma_buffer_info buffer[2];
+	u8 *user_buffer;
+	enum addon_scenario scn;
+};
+
+
 /**
  * struct mtk_drm_crtc - MediaTek specific crtc structure.
  * @base: crtc object.
@@ -607,11 +651,14 @@ struct mtk_drm_crtc {
 	atomic_t dc_main_path_commit_event;
 	struct task_struct *trigger_event_task;
 	struct task_struct *trigger_delay_task;
+	struct task_struct *trig_cmdq_task;
 	atomic_t trig_event_act;
 	atomic_t trig_delay_act;
 	atomic_t delayed_trig;
+	atomic_t cmdq_trig;
 	wait_queue_head_t trigger_delay;
 	wait_queue_head_t trigger_event;
+	wait_queue_head_t trigger_cmdq;
 
 	unsigned int avail_modes_num;
 	struct drm_display_mode *avail_modes;
@@ -625,6 +672,12 @@ struct mtk_drm_crtc {
 
 	bool layer_rec_en;
 	unsigned int fps_change_index;
+
+	struct mtk_wdma_capture_info *wdma_capture_info;
+	struct task_struct *capt_task;
+	wait_queue_head_t capt_wq;
+	atomic_t capt_task_active;
+	struct capture_info *user_buffer;
 
 	wait_queue_head_t state_wait_queue;
 	bool crtc_blank;
@@ -707,6 +760,8 @@ void mtk_crtc_disconnect_default_path(struct mtk_drm_crtc *mtk_crtc);
 void mtk_crtc_config_default_path(struct mtk_drm_crtc *mtk_crtc);
 void mtk_crtc_restore_plane_setting(struct mtk_drm_crtc *mtk_crtc);
 bool mtk_crtc_set_status(struct drm_crtc *crtc, bool status);
+int mtk_crtc_attach_addon_path_comp(struct drm_crtc *crtc,
+	const struct mtk_addon_module_data *module_data, bool is_attach);
 void mtk_crtc_connect_addon_module(struct drm_crtc *crtc);
 void mtk_crtc_disconnect_addon_module(struct drm_crtc *crtc);
 int mtk_crtc_gce_flush(struct drm_crtc *crtc, void *gce_cb, void *cb_data,
@@ -772,10 +827,20 @@ int mtk_crtc_user_cmd(struct drm_crtc *crtc, struct mtk_ddp_comp *comp,
 unsigned int mtk_drm_dump_wk_lock(struct mtk_drm_private *priv,
 	char *stringbuf, int buf_len);
 char *mtk_crtc_index_spy(int crtc_index);
+struct capture_info *mtk_crtc_get_buffer(struct drm_crtc *crtc);
 bool mtk_drm_get_hdr_property(void);
 int mtk_drm_aod_setbacklight(struct drm_crtc *crtc, unsigned int level);
 
+//#ifdef OPLUS_BUG_STABILITY
+/* liwei.a@PSW.MM.DisplayDriver.Stability, 2019/12/06, modify for cmdq timeout issue*/
+void mtk_drm_send_lcm_cmd_prepare(struct drm_crtc *crtc,
+	struct cmdq_pkt **cmdq_handle);
+void mtk_drm_send_lcm_cmd_flush(struct drm_crtc *crtc,
+	struct cmdq_pkt **cmdq_handle, bool sync);
+//#endif
+
 int mtk_drm_crtc_wait_blank(struct mtk_drm_crtc *mtk_crtc);
+
 /* ********************* Legacy DISP API *************************** */
 unsigned int DISP_GetScreenWidth(void);
 unsigned int DISP_GetScreenHeight(void);

@@ -399,7 +399,12 @@ static int mtk_drm_idlemgr_monitor_thread(void *data)
 			} else {
 				idlemgr_ctx->idlemgr_last_kick_time =
 					sched_clock();
-				idlemgr_vblank_check_internal = 10;
+				//#ifndef OPLUS_BUG_STABILITY
+				/* liwei.a@PSW.MM.Display.LCD.Stability, 2020/10/24, modify stutters issue*/
+				//idlemgr_vblank_check_internal = 10;
+				//#else
+				idlemgr_vblank_check_internal = 50;
+				//#endif
 			}
 		}
 

@@ -242,6 +242,18 @@ enum mtk_ddp_io_cmd {
 	DSI_LFR_SET,
 	DSI_LFR_UPDATE,
 	DSI_LFR_STATUS_CHECK,
+	//#ifdef VENDOR_EDIT
+	/** LiPing-M@PSW.MM.Display.LCD.Feature, 2019/11/25* Add for MATE mode switch RGB display*/
+	DSI_READ,
+	LCM_HBM,
+	LCM_CABC,
+	/* Zhijun.Ye@PSW.MM.Display.LCD.Machine 2020/10/23, add for dc cmd timing */
+	DC_BACKLIGHT,
+	//#endif
+#ifdef VENDOR_EDIT
+/*Jinzhu.Han@RM.MM.LCD.Display.Stability, 2020/08/06, add for flicker when close DC */
+	DC_POST_EXIT,
+#endif
 };
 
 struct golden_setting_context {
